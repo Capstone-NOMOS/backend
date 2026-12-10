@@ -1,6 +1,6 @@
 # NOMOS 서버
 
-여러 개발자가 각자 노트북에서 Claude Code 에이전트를 돌릴 때, 그 사이의 **계약·권한·분쟁을 조율하는 서버**입니다.
+여러 개발자가 각자 노트북에서 Claude Code 에이전트로 함께 개발할 때, **에이전트에게 일을 나눠 주고, 누가 어느 파일을 고칠 수 있는지 정하고, 결과를 검증하는 서버**입니다.
 
 대표가 요구사항을 말하면 PM 에이전트가 기능 명세와 태스크로 나누고, 팀원 노트북의 에이전트가 태스크를 받아 구현합니다. 서버는 누가 어느 파일을 고칠 수 있는지 판정하고, 제출된 커밋을 검증하고, 에이전트의 질문을 답할 사람에게 보내고, 이 모든 일을 기록합니다.
 
@@ -50,7 +50,7 @@
 │   │   ├── project · authoring · pm · contract    # 프로젝트 · 명세 · PM · API 계약
 │   │   ├── task · verification · approval · note  # 태스크 · 검증 · 승인 · 인계 노트
 │   │   ├── question · inbox · room                # 질문 중계 · 받은 편지함 · 룸 피드
-│   │   ├── experiment · dispatch                  # 무인 실험 · 커밋 뒤 신호
+│   │   ├── experiment · dispatch                  # 무인 실험 · 상태가 바뀐 뒤 에이전트에게 알림
 │   │   └── events/                                # appendEvent — events에 쓰는 유일한 경로
 │   ├── realtime/        # WebSocket: 사람용 /api/stream, 에이전트용 /api/agents/stream
 │   ├── middleware/      # 인증 · CORS · 검증 · 에러 처리
@@ -73,7 +73,7 @@
 ![DB 구조](docs/diagrams/erd.png)
 
 - 테이블은 30개이고, 스키마의 원본은 `migrations/`입니다. 전체 컬럼과 제약은 [`docs/erd.dbml`](docs/erd.dbml)에 있습니다.
-- 그림의 선은 핵심 관계만 그렸습니다. 다른 묶음을 가리키는 참조는 칸의 `→` 표기로 읽습니다.
+- 그림의 선은 주요 관계만 그렸습니다. 나머지 외래 키는 컬럼 이름 옆의 `→ 테이블`로 표시했습니다.
 - `events`는 append-only입니다. 상태 변경과 이벤트는 항상 같은 트랜잭션에서 쓰고, UPDATE·DELETE하지 않습니다.
 - 삭제는 행을 지우지 않고 표시만 합니다 (`deleted_at`, `disconnected_at`, `dissolved_at`).
 
@@ -114,7 +114,7 @@ npm run dev                 # http://localhost:3000
 
 로컬은 `.env`에서, 운영은 기동할 때 AWS SSM Parameter Store에서 읽습니다. 값이 틀리거나 빠지면 서버가 무엇이 문제인지 출력하고 뜨지 않습니다(`src/config/env.ts`). 테스트는 `.env`를 읽지 않고 `vitest.config.ts`의 값만 씁니다.
 
-**꼭 넣어야 하는 값**
+**필수**
 
 | 이름 | 설명 |
 |---|---|
@@ -122,7 +122,7 @@ npm run dev                 # http://localhost:3000
 | `JWT_SECRET` | 로그인 토큰 서명 키. 32자 이상 |
 | `COMMIT_INSPECTOR` | 제출 커밋의 diff를 어디서 읽을지. 로컬 `mirror`, 운영 `github`. 기본값이 없어서 꼭 골라야 합니다 |
 
-**운영에서 꼭 넣는 값** (`NODE_ENV=production`이면 없을 때 뜨지 않습니다)
+**운영 배포 시 필수** (`NODE_ENV=production`일 때 없으면 서버가 뜨지 않습니다)
 
 | 이름 | 설명 |
 |---|---|
@@ -131,7 +131,7 @@ npm run dev                 # http://localhost:3000
 | `CORS_ALLOWED_ORIGINS` | 브라우저 요청을 받을 주소들(쉼표 구분). `https://*-팀슬러그.vercel.app` 같은 접두 와일드카드만 허용합니다 |
 | `KMS_KEY_ID` | GitHub 토큰을 암호화할 KMS 키. 로컬은 대신 `SECRET_ENCRYPTION_KEY`(base64 32바이트)를 씁니다 |
 
-**없어도 뜨는 값** (빠지면 그 기능만 꺼집니다)
+**선택** (없으면 해당 기능만 쓸 수 없습니다)
 
 | 이름 | 없을 때 |
 |---|---|
@@ -140,21 +140,7 @@ npm run dev                 # http://localhost:3000
 | `OPENAI_API_KEY` · `TYPESAFE_API_KEY` | 질문 라우터를 `openai` · `openai-decisions` · `jev`로 고르면 필요합니다. 고른 라우터의 키가 없으면 서버가 뜨지 않습니다 |
 | `DOCS_ENABLED` · `DOCS_BASIC_AUTH` | Swagger UI. 로컬은 기본으로 켜지고, 운영에서 켜려면 Basic Auth(`사용자:12자 이상 비밀번호`)가 필수입니다 |
 
-**동작을 바꾸는 값** (기본값이 있어서 보통은 넣지 않습니다)
-
-| 이름 | 기본값 | 설명 |
-|---|---|---|
-| `PORT` · `LOG_LEVEL` | `3000` · `info` | 서버 포트 · 로그 수준 |
-| `PM_PROVIDER` | `api` | `relay`면 서버 대신 대표 노트북의 `pm-worker`가 PM을 실행합니다 |
-| `PM_MODEL` · `PM_EFFORT` · `PM_MAX_TOKENS` | `claude-sonnet-5-5` · `high` · `32000` | PM 모델과 한 번 호출의 출력 한도 |
-| `QUESTION_ROUTER` | `llm` | 질문 라우터: `llm`(Claude) · `openai` · `openai-decisions` · `jev` · `decision` |
-| `QUESTION_ROUTER_LLM_PROVIDER` | `pm` | `api`면 PM이 중계 모드여도 라우터만 서버 키로 직접 부릅니다 |
-| `QUESTION_SHADOW_ROUTERS` | (비어 있음) | 평가용으로 같은 질문에 함께 돌려 기록할 라우터들(쉼표 구분) |
-| `QUESTION_TIMEOUT_MS` | 3일 | 에이전트 질문의 답을 기다리는 기간 |
-| `PLANNING_QUESTIONS_MAX` · `PLANNING_QUESTION_ROUNDS` | `5` · `2` | 기획 단계 초안 하나의 질문 수 · 답에 따른 재작성 횟수 |
-| `EXPERIMENT_*` | | 무인 실험 모드 전용 한도. 기본 모드는 읽지 않습니다 |
-
-전체 목록과 기본값은 [`src/config/env.ts`](src/config/env.ts)에 있습니다.
+이 밖의 값(포트, PM 모델, 질문 라우터 종류, 질문 대기 기간 등)은 기본값이 있어서 넣지 않아도 됩니다. 이름과 기본값은 [`src/config/env.ts`](src/config/env.ts)에 있습니다.
 
 ## 주요 명령
 
@@ -206,7 +192,7 @@ npx @capstone-nomos/cli@latest connect
 
 | 문서 | 내용 |
 |---|---|
-| [`CLAUDE.md`](CLAUDE.md) | 설계 결정과 그 이유, 작업 규칙 (가장 최신) |
+| [`CLAUDE.md`](CLAUDE.md) | 설계 결정과 그 이유, 작업 규칙 (코드와 함께 고쳐 왔습니다) |
 | [`docs/openapi.yaml`](docs/openapi.yaml) | API 계약 |
 | [`docs/erd.dbml`](docs/erd.dbml) | 테이블 전체 컬럼과 제약 |
 | [`docs/manual-test.md`](docs/manual-test.md) | 서버를 띄워 API를 직접 확인하는 절차 |
