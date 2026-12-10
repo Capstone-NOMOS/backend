@@ -192,7 +192,7 @@ npx @capstone-nomos/cli@latest connect
 
 | 문서 | 내용 |
 |---|---|
-| [`CLAUDE.md`](CLAUDE.md) | 설계 결정과 그 이유, 작업 규칙 (코드와 함께 고쳐 왔습니다) |
+| [`CLAUDE.md`](CLAUDE.md) | 설계 결정과 그 이유, 작업 규칙 |
 | [`docs/openapi.yaml`](docs/openapi.yaml) | API 계약 |
 | [`docs/erd.dbml`](docs/erd.dbml) | 테이블 전체 컬럼과 제약 |
 | [`docs/manual-test.md`](docs/manual-test.md) | 서버를 띄워 API를 직접 확인하는 절차 |
