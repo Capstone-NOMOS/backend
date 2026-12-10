@@ -1,6 +1,6 @@
 # NOMOS 서버
 
-여러 개발자가 각자 노트북에서 Claude Code 에이전트로 함께 개발할 때, **에이전트에게 일을 나눠 주고, 누가 어느 파일을 고칠 수 있는지 정하고, 결과를 검증하는 서버**입니다.
+여러 개발자의 Claude Code 에이전트가 **하나의 프로젝트를 함께 개발하도록 조율하는 서버**입니다.
 
 대표가 요구사항을 말하면 PM 에이전트가 기능 명세와 태스크로 나누고, 팀원 노트북의 에이전트가 태스크를 받아 구현합니다. 서버는 누가 어느 파일을 고칠 수 있는지 판정하고, 제출된 커밋을 검증하고, 에이전트의 질문을 답할 사람에게 보내고, 이 모든 일을 기록합니다.
 
@@ -13,7 +13,7 @@
 2. **API 계약** — API가 필요한 기능마다 BE 에이전트가 레포를 읽고 OpenAPI 초안을 쓰고, BE 담당이 확정합니다.
 3. **태스크 나누기** — PM이 확정된 명세와 계약을 보고 FE·BE 태스크로 나눕니다.
 4. **실행** — 대표가 프로젝트를 시작하면 팀원 노트북의 에이전트가 자기 역할의 태스크를 받아 구현하고 제출합니다.
-5. **검증·승인** — 서버가 실제 커밋 diff와 경로 소유권을 대조하고(V3), 정책에 따라 역할 담당 → 대표 순서로 승인합니다.
+5. **검증·승인** — 서버가 실제 커밋 diff와 경로 소유권을 대조하고, 정책에 따라 역할 담당 → 대표 순서로 승인합니다.
 6. **질문 중계** — 에이전트가 혼자 정하면 안 되는 것을 물으면 라우터가 FE·BE·PM 중 답할 역할을 고르고, 답은 관련 태스크에 전달됩니다.
 
 ## 전체 구조
@@ -21,7 +21,7 @@
 ![전체 구조](docs/diagrams/architecture.png)
 
 - **서버(이 레포)** 는 `routes → service → repository → PostgreSQL` 한 방향으로만 의존합니다.
-- **에이전트는 서버 API를 직접 부르지 않습니다.** 노트북의 MCP 서버가 노출한 도구(`claim_task`, `submit_artifact` 등)만 쓰고, 그 도구가 HTTP로 서버를 부릅니다.
+- **에이전트는 MCP 도구로만 서버와 통신합니다.** 노트북의 MCP 서버가 노출한 도구(`claim_task`, `submit_artifact` 등)를 쓰고, 그 도구가 HTTP로 서버를 부릅니다.
 - **화면은 폴링하지 않습니다.** 상태가 바뀌면 `events` INSERT 트리거가 NOTIFY를 내고, 서버가 WebSocket으로 "무엇을 다시 읽을지"(토픽)만 알립니다.
 
 ## 기술 스택
@@ -31,7 +31,7 @@
 | 런타임 | Node.js 22, TypeScript (strict) |
 | 서버 | Express 5, zod (입력 검증), ws (WebSocket) |
 | DB | PostgreSQL 16, `pg` (raw SQL, ORM 없음), node-pg-migrate |
-| 인증 | JWT (HS256, `node:crypto`로 직접 구현), scrypt (비밀번호) |
+| 인증 | JWT (HS256), scrypt (비밀번호) |
 | 에이전트 | Claude Code (headless), MCP SDK |
 | 모델 API | Anthropic (PM · 질문 라우터), OpenAI · TypeSafe Jev (질문 라우터 비교) |
 | 테스트 | Vitest, 실제 PostgreSQL (DB를 목킹하지 않음) |
@@ -174,7 +174,7 @@ npx @capstone-nomos/cli@latest connect
 
 ## 브랜치와 커밋 규칙
 
-- 브랜치는 `dev`에서 따고 PR은 `dev`로 보냅니다. `main`에 직접 push하지 않습니다.
+- 브랜치는 `dev`에서 따고 PR은 `dev`로 보냅니다. `main`에는 PR로만 합칩니다.
 - 커밋 메시지와 PR 제목은 유형 접두어로 시작합니다: `Feat:` `Fix:` `Chore:` `Docs:` `Refactor:` `Test:` `Ci:`
 - 마이그레이션을 추가하면 같은 커밋에서 `docs/erd.dbml`도 고칩니다.
 - 비밀값(토큰, 비밀번호, `.env`)은 코드·로그·커밋에 남기지 않습니다.
@@ -186,6 +186,6 @@ npx @capstone-nomos/cli@latest connect
 | [`CLAUDE.md`](CLAUDE.md) | 설계 결정과 그 이유, 작업 규칙 |
 | [`docs/openapi.yaml`](docs/openapi.yaml) | API 계약 |
 | [`docs/erd.dbml`](docs/erd.dbml) | 테이블 전체 컬럼과 제약 |
-| [`docs/manual-test.md`](docs/manual-test.md) | 서버를 띄워 API를 직접 확인하는 절차 |
+| [`docs/manual-test.md`](docs/manual-test.md) | 서버를 띄워 API를 확인하는 절차 |
 | [`docs/experiment-question-routing.md`](docs/experiment-question-routing.md) | 질문 라우팅 실험 절차 |
 | [`docs/planning.md`](docs/planning.md) · [`docs/construction.md`](docs/construction.md) | 전체 서비스 설계 초안 |
