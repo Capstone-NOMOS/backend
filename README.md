@@ -162,15 +162,6 @@ npm run dev                 # http://localhost:3000
 - 손으로 쓰지만 테스트가 코드와 대조합니다. 라우트와 문서가 1:1인지, 테스트가 내는 모든 `/api` 응답이 문서의 스키마와 맞는지 검사합니다.
 - 성공 응답은 `{ data: ... }`, 에러는 `{ error: { code, message } }` 형태입니다.
 
-## 테스트
-
-```bash
-npm run typecheck && npm test
-```
-
-- 테스트는 실제 PostgreSQL에서 돕니다. 부분 유니크 인덱스, CHECK, DEFERRABLE FK 같은 SQL 제약에 기대는 코드가 많아 DB를 목킹하지 않습니다.
-- 테스트 파일마다 스키마를 지우고 다시 만들기 때문에 마이그레이션을 따로 돌릴 필요가 없습니다.
-
 ## 에이전트 CLI
 
 팀원은 이 레포를 받지 않고 npm 패키지로 연결합니다.
@@ -197,13 +188,4 @@ npx @capstone-nomos/cli@latest connect
 | [`docs/erd.dbml`](docs/erd.dbml) | 테이블 전체 컬럼과 제약 |
 | [`docs/manual-test.md`](docs/manual-test.md) | 서버를 띄워 API를 직접 확인하는 절차 |
 | [`docs/experiment-question-routing.md`](docs/experiment-question-routing.md) | 질문 라우팅 실험 절차 |
-| [`docs/planning.md`](docs/planning.md) · [`docs/construction.md`](docs/construction.md) | 전체 서비스 설계 초안 (코드와 다르면 코드가 맞습니다) |
-
-### 그림 고치기
-
-그림 원본은 `docs/diagrams/*.drawio`입니다. [draw.io](https://www.drawio.com/)에서 고친 뒤 같은 이름의 PNG로 다시 내보냅니다.
-
-```bash
-# drawio 자리에 Windows는 "C:\Program Files\draw.io\draw.io.exe", macOS는 /Applications/draw.io.app/Contents/MacOS/draw.io
-drawio -x -f png -s 2 -b 16 -o docs/diagrams/erd.png docs/diagrams/erd.drawio
-```
+| [`docs/planning.md`](docs/planning.md) · [`docs/construction.md`](docs/construction.md) | 전체 서비스 설계 초안 |
