@@ -4,7 +4,7 @@
 
 대표가 요구사항을 말하면 PM 에이전트가 기능 명세와 태스크로 나누고, 팀원 노트북의 에이전트가 태스크를 받아 구현합니다. 서버는 누가 어느 파일을 고칠 수 있는지 판정하고, 제출된 커밋을 검증하고, 에이전트의 질문을 답할 사람에게 보내고, 이 모든 일을 기록합니다.
 
-- 프론트엔드: [Capstone-NOMOS/frontend](https://github.com/Capstone-NOMOS/frontend)
+- 프론트엔드(화면): [Capstone-NOMOS/frontend](https://github.com/Capstone-NOMOS/frontend)
 - 에이전트 CLI: [`@capstone-nomos/cli`](https://www.npmjs.com/package/@capstone-nomos/cli) (이 레포의 `src/executor` · `src/bridge`를 빌드한 패키지)
 
 ## 한눈에 보는 흐름
@@ -23,15 +23,6 @@
 - **서버(이 레포)** 는 `routes → service → repository → PostgreSQL` 한 방향으로만 의존합니다.
 - **에이전트는 서버 API를 직접 부르지 않습니다.** 노트북의 MCP 서버가 노출한 도구(`claim_task`, `submit_artifact` 등)만 쓰고, 그 도구가 HTTP로 서버를 부릅니다.
 - **화면은 폴링하지 않습니다.** 상태가 바뀌면 `events` INSERT 트리거가 NOTIFY를 내고, 서버가 WebSocket으로 "무엇을 다시 읽을지"(토픽)만 알립니다.
-
-### 설계 원칙
-
-| 원칙 | 내용 |
-|---|---|
-| P1 | 상태는 서버가 소유하고 클라이언트는 전이를 요청만 한다 |
-| P2 | 판정은 코드가 한다 — LLM이 게이트를 열지 않는다 |
-| P3 | 모든 행동은 사람에게 귀속된다 (`on_behalf_of` 없는 이벤트는 없다) |
-| P5 | 모든 상태 변화는 `events`에 append되고, events가 유일한 진실이다 |
 
 ## 기술 스택
 
