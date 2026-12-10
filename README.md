@@ -99,7 +99,7 @@ docker run -d --name nomos-db      -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=
 docker run -d --name nomos-db-test -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=nomos_test -p 55432:5432 postgres:16-alpine
 
 # 2. 설정
-cp .env.example .env        # JWT_SECRET(32자 이상) 등 값을 채웁니다
+cp .env.example .env        # 로컬 개발에 필요한 값이 이미 채워져 있습니다 (아래 환경변수 참고)
 npm ci
 
 # 3. 스키마 · 시드 · 서버
@@ -109,6 +109,52 @@ npm run dev                 # http://localhost:3000
 ```
 
 서버가 뜨면 <http://localhost:3000/docs>에서 Swagger UI로 API를 눌러 볼 수 있습니다. 단계별 안내는 [`docs/manual-test.md`](docs/manual-test.md)에 있습니다.
+
+## 환경변수
+
+로컬은 `.env`에서, 운영은 기동할 때 AWS SSM Parameter Store에서 읽습니다. 값이 틀리거나 빠지면 서버가 무엇이 문제인지 출력하고 뜨지 않습니다(`src/config/env.ts`). 테스트는 `.env`를 읽지 않고 `vitest.config.ts`의 값만 씁니다.
+
+**꼭 넣어야 하는 값**
+
+| 이름 | 설명 |
+|---|---|
+| `DATABASE_URL` | PostgreSQL 접속 주소. 포트를 확인하세요 — 로컬 수동 `55433`, 자동 테스트 `55432` |
+| `JWT_SECRET` | 로그인 토큰 서명 키. 32자 이상 |
+| `COMMIT_INSPECTOR` | 제출 커밋의 diff를 어디서 읽을지. 로컬 `mirror`, 운영 `github`. 기본값이 없어서 꼭 골라야 합니다 |
+
+**운영에서 꼭 넣는 값** (`NODE_ENV=production`이면 없을 때 뜨지 않습니다)
+
+| 이름 | 설명 |
+|---|---|
+| `API_BASE_URL` | 서버 자신의 공개 주소. `https://`만 받습니다 (로컬 기본 `http://localhost:3000`) |
+| `FRONTEND_BASE_URL` | 프론트 주소. 초대 링크가 `{이 값}/invites/{토큰}`으로 만들어집니다 (로컬 기본 `http://localhost:3001`) |
+| `CORS_ALLOWED_ORIGINS` | 브라우저 요청을 받을 주소들(쉼표 구분). `https://*-팀슬러그.vercel.app` 같은 접두 와일드카드만 허용합니다 |
+| `KMS_KEY_ID` | GitHub 토큰을 암호화할 KMS 키. 로컬은 대신 `SECRET_ENCRYPTION_KEY`(base64 32바이트)를 씁니다 |
+
+**없어도 뜨는 값** (빠지면 그 기능만 꺼집니다)
+
+| 이름 | 없을 때 |
+|---|---|
+| `GITHUB_CLIENT_ID` · `GITHUB_CLIENT_SECRET` | GitHub 연결(OAuth)만 동작하지 않습니다 |
+| `ANTHROPIC_API_KEY` | 내장 PM API가 503을 냅니다. 로컬에서 넣으면 실제 비용이 나갑니다 |
+| `OPENAI_API_KEY` · `TYPESAFE_API_KEY` | 질문 라우터를 `openai` · `openai-decisions` · `jev`로 고르면 필요합니다. 고른 라우터의 키가 없으면 서버가 뜨지 않습니다 |
+| `DOCS_ENABLED` · `DOCS_BASIC_AUTH` | Swagger UI. 로컬은 기본으로 켜지고, 운영에서 켜려면 Basic Auth(`사용자:12자 이상 비밀번호`)가 필수입니다 |
+
+**동작을 바꾸는 값** (기본값이 있어서 보통은 넣지 않습니다)
+
+| 이름 | 기본값 | 설명 |
+|---|---|---|
+| `PORT` · `LOG_LEVEL` | `3000` · `info` | 서버 포트 · 로그 수준 |
+| `PM_PROVIDER` | `api` | `relay`면 서버 대신 대표 노트북의 `pm-worker`가 PM을 실행합니다 |
+| `PM_MODEL` · `PM_EFFORT` · `PM_MAX_TOKENS` | `claude-sonnet-5-5` · `high` · `32000` | PM 모델과 한 번 호출의 출력 한도 |
+| `QUESTION_ROUTER` | `llm` | 질문 라우터: `llm`(Claude) · `openai` · `openai-decisions` · `jev` · `decision` |
+| `QUESTION_ROUTER_LLM_PROVIDER` | `pm` | `api`면 PM이 중계 모드여도 라우터만 서버 키로 직접 부릅니다 |
+| `QUESTION_SHADOW_ROUTERS` | (비어 있음) | 평가용으로 같은 질문에 함께 돌려 기록할 라우터들(쉼표 구분) |
+| `QUESTION_TIMEOUT_MS` | 3일 | 에이전트 질문의 답을 기다리는 기간 |
+| `PLANNING_QUESTIONS_MAX` · `PLANNING_QUESTION_ROUNDS` | `5` · `2` | 기획 단계 초안 하나의 질문 수 · 답에 따른 재작성 횟수 |
+| `EXPERIMENT_*` | | 무인 실험 모드 전용 한도. 기본 모드는 읽지 않습니다 |
+
+전체 목록과 기본값은 [`src/config/env.ts`](src/config/env.ts)에 있습니다.
 
 ## 주요 명령
 
