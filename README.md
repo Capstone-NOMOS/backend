@@ -181,6 +181,6 @@ npx @capstone-nomos/cli@latest connect
 그림 원본은 `docs/diagrams/*.drawio`입니다. [draw.io](https://www.drawio.com/)에서 고친 뒤 같은 이름의 PNG로 다시 내보냅니다.
 
 ```bash
-# Windows는 "C:Program Filesdraw.iodraw.io.exe", macOS는 /Applications/draw.io.app/Contents/MacOS/draw.io
+# drawio 자리에 Windows는 "C:\Program Files\draw.io\draw.io.exe", macOS는 /Applications/draw.io.app/Contents/MacOS/draw.io
 drawio -x -f png -s 2 -b 16 -o docs/diagrams/erd.png docs/diagrams/erd.drawio
 ```
