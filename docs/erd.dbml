@@ -2,7 +2,7 @@ Project NOMOS {
   database_type: 'PostgreSQL'
   Note: '''
   NOMOS — 에이전트 협업 조율 서버
-  ★ 최종 목표 스키마. Phase 1 실제 구현은 migrations/ 참조
+  ★ 실제 스키마(migrations 001~040)와 같다 — 테이블 30개. 아직 만들지 않은 테이블은 그리지 않는다
   스키마 원본은 마이그레이션 파일. 이 문서는 그것을 그린 것
   '''
 }
@@ -201,6 +201,7 @@ Table projects {
   created_by        uuid            [not null]
   started_at        timestamptz     [note: 'G1 승인 시각. NOT NULL이면 정책·헌법 변경 불가']
   created_at        timestamptz     [not null, default: `now()`]
+  question_relay    boolean         [not null, default: true, note: '★ 018: 질문 중계 스위치. 끄면 질문을 409 QUESTION_RELAY_OFF로 거부한다. 시작 전에만 바꾼다']
   deleted_at        timestamptz     [note: '★ 029: 삭제(대표). 목록·상세·하위 API에서 없는 것으로 본다. 행은 지우지 않는다']
   question_mode     text            [not null, default: 'normal', note: '★ 033: normal | experiment(질문 상한 없음·라우팅 기록 뒤 첫 선택지 자동 답·상담/PM 답 초안 생략). 시작 전에만 바꾼다']
   auto_merge        boolean         [not null, default: false, note: '★ 037: 실험 모드 전용 — DONE 태스크의 마지막 제출 커밋을 기본 브랜치에 합친다(TASK_MERGED_TO_DEFAULT). 시작 전에만 바꾼다']
@@ -418,21 +419,6 @@ Table contracts {
   '''
 }
 
-Table contract_proposals {
-  id          uuid        [pk, default: `gen_random_uuid()`]
-  contract_id uuid        [not null]
-  round       integer     [not null]
-  agent_id    uuid        [not null]
-  kind        text        [not null, note: 'PROPOSE | COUNTER | ACCEPT']
-  schema_yaml text
-  rationale   text        [note: '역제안 근거. EARS 수용기준 참조']
-  created_at  timestamptz [not null, default: `now()`]
-
-  indexes {
-    (contract_id, round)
-  }
-}
-
 // ═══════════ 태스크 ═══════════
 
 Table tasks {
@@ -444,6 +430,7 @@ Table tasks {
   repo_id            uuid        [not null, note: '멀티레포 — 어디서 작업하나']
   kind               text        [not null, default: 'IMPLEMENT', note: 'IMPLEMENT | INTEGRATION | REWORK']
   team_role          text        [note: '★ 009: FRONTEND | BACKEND. NULL = 역할 제한 없음(통합 태스크). claim_task가 검사']
+  claimed_at      timestamptz [note: '마지막 수령 시각 — 멈춤 감시(45분)의 기준이자 화면의 "수령 후 경과"']
   title              text        [not null]
   assignee_agent_id  uuid
   state              text        [not null, default: 'READY']
@@ -526,26 +513,6 @@ Table notes {
   '''
 }
 
-Table feature_branches {
-  id          uuid        [pk, default: `gen_random_uuid()`]
-  project_id  uuid        [not null]
-  spec_id     uuid        [not null]
-  repo_id     uuid        [not null]
-  branch_name text        [not null, note: 'feature/F-03 — 통합 브랜치 없음']
-  base_sha    text        [not null]
-  status      text        [not null, default: 'open', note: 'open | merged | abandoned']
-  created_at  timestamptz [not null, default: `now()`]
-
-  indexes {
-    (project_id, spec_id, repo_id) [unique]
-  }
-  Note: '''
-레포마다 하나. branch_name = feature/F-03
-status='merged'는 해당 레포의 dev 브랜치에 머지됐다는 뜻
-크로스 레포 머지는 없음 — 레포가 각자 dev로 수렴
-'''
-}
-
 // ═══════════ 산출물·검증 ═══════════
 
 Table artifacts {
@@ -620,31 +587,12 @@ Table verifications {
   '''
 }
 
-// ═══════════ 이의제기·승인 ═══════════
-
-Table disputes {
-  id               uuid        [pk, default: `gen_random_uuid()`]
-  project_id       uuid        [not null]
-  raised_by        uuid        [not null]
-  target_task_id   uuid        [not null, note: '위반 주장 대상']
-  blocking_task_id uuid        [not null, note: '막힌 쪽 = 제기자']
-  category         text        [not null]
-  evidence         jsonb       [not null, note: '없으면 제기 거부']
-  verdict          text        [note: 'UPHELD | REJECTED | MEDIATED. 코드만 씀']
-  rationale        text        [note: '★ PM이 쓰는 유일한 칸 — 설명. 판정 아님']
-  resolved_by      text        [note: 'auto | pm | human — M2 분자는 auto만']
-  resolved_at      timestamptz
-  created_at       timestamptz [not null, default: `now()`]
-
-  indexes {
-    (project_id, created_at)
-  }
-  Note: 'PM은 verdict를 뒤집을 수 없음'
-}
+// ═══════════ 실행 기록·승인 ═══════════
 
 Table task_dispatches {
   task_id       uuid        [pk, not null]
   attempt       integer     [pk, not null, note: '그때의 tasks.retry_count. 재시도로 다시 READY가 되면 새 행']
+  resumes       integer     [pk, not null, default: 0, note: '재개 횟수(TASK_RESUMED·TASK_BLOCKED_ON_QUESTION 수) — 달라지면 "다시 실행해 주세요 (재개)"가 나간다']
   dispatched_at timestamptz [not null, default: `now()`]
 
   Note: '''
@@ -797,114 +745,7 @@ Table agent_device_requests {
   Note: '''
   ★ 013 CLI 브라우저 승인(OAuth Device Authorization Grant, RFC 8628). NOMOS가 인증 서버다.
   agent_device_requests_status_chk   status IN ('PENDING','APPROVED','DENIED','CONSUMED')
-  agent_device_requests_user_code_chk user_code ~ '^[BCDFGHJKLMNPQRSTVWXZ]{8}
-  id          uuid        [pk, default: `gen_random_uuid()`]
-  agent_id    uuid        [not null]
-  token_hash  text        [not null, note: '평문 저장 금지']
-  kind        text        [not null, default: 'refresh', note: 'refresh']
-  expires_at  timestamptz [not null]
-  revoked_at  timestamptz
-  created_at  timestamptz [not null, default: `now()`]
-
-  indexes {
-    (agent_id, kind)
-    token_hash [unique]
-  }
-  Note: 'access token은 JWT라 저장 안 함 — 서명만 검증 (§5.1)'
-}
-
-Table oauth_sessions {
-  id            uuid        [pk, default: `gen_random_uuid()`]
-  user_id       uuid
-  github_token_enc text     [note: '★ 007: 암호화해서 저장. 컬럼 이름이 평문 저장을 막는 첫 방어선. 키는 KMS, 로컬은 환경변수 폴백']
-  scope         text
-  expires_at    timestamptz
-  created_at    timestamptz [not null, default: `now()`]
-}
-
-// ═══════════ 관계 ═══════════
-
-Ref: users.org_id > organizations.id [delete: cascade]
-Ref: invites.org_id > organizations.id [delete: cascade]
-Ref: invites.created_by > users.id
-Ref: invites.used_by > users.id
-Ref: agents.user_id > users.id [delete: cascade]
-Ref: agents.org_id > organizations.id [delete: cascade]
-Ref: repos.org_id > organizations.id [delete: cascade]
-Ref: repo_paths.repo_id > repos.id [delete: cascade]
-Ref: repo_paths.action_key > action_catalog.action_key
-
-Ref: projects.org_id > organizations.id [delete: cascade]
-Ref: projects.created_by > users.id
-Ref: projects.halted_by > users.id
-Ref: project_repos.project_id > projects.id [delete: cascade]
-Ref: project_repos.repo_id > repos.id
-Ref: project_members.project_id > projects.id [delete: cascade]
-Ref: project_members.agent_id > agents.id
-Ref: project_policies.project_id > projects.id [delete: cascade]
-Ref: project_policies.action_key > action_catalog.action_key
-
-Ref: plans.project_id > projects.id [delete: cascade]
-Ref: plans.parent_plan_id > plans.id
-Ref: plans.root_plan_id > plans.id
-Ref: plans.requested_by > users.id
-
-Ref: specs.project_id > projects.id [delete: cascade]
-Ref: specs.superseded_by > specs.id
-Ref: spec_tests.spec_id > specs.id [delete: cascade]
-Ref: contracts.project_id > projects.id
-Ref: contracts.spec_id > specs.id
-Ref: contracts.drafted_by_agent > agents.id
-Ref: contracts.approved_by > users.id
-Ref: contract_proposals.contract_id > contracts.id [delete: cascade]
-Ref: contract_proposals.agent_id > agents.id
-
-Ref: tasks.project_id > projects.id [delete: cascade]
-Ref: tasks.plan_id > plans.id
-Ref: tasks.spec_id > specs.id
-Ref: tasks.contract_id > contracts.id
-Ref: tasks.repo_id > repos.id
-Ref: tasks.assignee_agent_id > agents.id
-Ref: tasks.blocked_by_task_id > tasks.id
-Ref: task_deps.task_id > tasks.id [delete: cascade]
-Ref: task_deps.depends_on > tasks.id
-Ref: notes.project_id > projects.id [delete: cascade]
-Ref: notes.task_id > tasks.id
-Ref: notes.spec_id > specs.id
-Ref: notes.repo_id > repos.id
-Ref: notes.author_agent_id > agents.id
-Ref: notes.supersedes > notes.id
-
-Ref: feature_branches.project_id > projects.id [delete: cascade]
-Ref: feature_branches.spec_id > specs.id
-Ref: feature_branches.repo_id > repos.id
-
-Ref: artifacts.task_id > tasks.id [delete: cascade]
-Ref: verifications.artifact_id > artifacts.id [delete: cascade]
-
-Ref: disputes.project_id > projects.id [delete: cascade]
-Ref: disputes.raised_by > agents.id
-Ref: disputes.target_task_id > tasks.id
-Ref: disputes.blocking_task_id > tasks.id
-
-Ref: task_dispatches.task_id > tasks.id
-Ref: agent_activity.project_id > projects.id
-Ref: agent_activity.task_id > tasks.id
-Ref: agent_activity.agent_id > agents.id
-
-Ref: approvals.project_id > projects.id [delete: cascade]
-Ref: approvals.decided_by > users.id
-Ref: approvals.reviewer_user_id > users.id
-Ref: approvals.artifact_id > artifacts.id
-Ref: approvals.action_key > action_catalog.action_key
-
-Ref: events.org_id > organizations.id
-Ref: events.project_id > projects.id
-Ref: events.actor_agent_id > agents.id
-
-Ref: agent_tokens.agent_id > agents.id [delete: cascade]
-Ref: agent_device_requests.decided_by > users.id
-Ref: oauth_sessions.user_id > users.id [delete: cascade]
+  agent_device_requests_user_code_chk user_code ~ '^[BCDFGHJKLMNPQRSTVWXZ]{8}$'
   agent_device_requests_decided_chk  (status = 'PENDING') = (decided_by IS NULL AND decided_at IS NULL)
   agent_device_requests_live_user_code UNIQUE (user_code) WHERE status IN ('PENDING','APPROVED')
   '''
@@ -938,6 +779,7 @@ Table oauth_sessions {
 // ═══════════ 관계 ═══════════
 
 Ref: users.org_id > organizations.id [delete: cascade]
+Ref: organizations.created_by > users.id // fk_org_created_by — DEFERRABLE INITIALLY DEFERRED(순환 FK, 커밋 시점에 검사)
 Ref: invites.org_id > organizations.id [delete: cascade]
 Ref: invites.created_by > users.id
 Ref: invites.used_by > users.id
@@ -954,6 +796,7 @@ Ref: project_repos.project_id > projects.id [delete: cascade]
 Ref: project_repos.repo_id > repos.id
 Ref: project_members.project_id > projects.id [delete: cascade]
 Ref: project_members.agent_id > agents.id
+Ref: project_members.user_id > users.id
 Ref: project_policies.project_id > projects.id [delete: cascade]
 Ref: project_policies.action_key > action_catalog.action_key
 
@@ -965,8 +808,10 @@ Ref: plans.requested_by > users.id
 Ref: specs.project_id > projects.id [delete: cascade]
 Ref: specs.superseded_by > specs.id
 Ref: spec_tests.spec_id > specs.id [delete: cascade]
-Ref: contract_proposals.contract_id > contracts.id [delete: cascade]
-Ref: contract_proposals.agent_id > agents.id
+Ref: contracts.project_id > projects.id
+Ref: contracts.spec_id > specs.id
+Ref: contracts.drafted_by_agent > agents.id
+Ref: contracts.approved_by > users.id
 
 Ref: tasks.project_id > projects.id [delete: cascade]
 Ref: tasks.plan_id > plans.id
@@ -984,28 +829,27 @@ Ref: notes.repo_id > repos.id
 Ref: notes.author_agent_id > agents.id
 Ref: notes.supersedes > notes.id
 
-Ref: feature_branches.project_id > projects.id [delete: cascade]
-Ref: feature_branches.spec_id > specs.id
-Ref: feature_branches.repo_id > repos.id
-
 Ref: artifacts.task_id > tasks.id [delete: cascade]
 Ref: verifications.artifact_id > artifacts.id [delete: cascade]
 
-Ref: disputes.project_id > projects.id [delete: cascade]
-Ref: disputes.raised_by > agents.id
-Ref: disputes.target_task_id > tasks.id
-Ref: disputes.blocking_task_id > tasks.id
+Ref: task_dispatches.task_id > tasks.id
+Ref: agent_activity.project_id > projects.id
+Ref: agent_activity.task_id > tasks.id
+Ref: agent_activity.agent_id > agents.id
 
 Ref: approvals.project_id > projects.id [delete: cascade]
 Ref: approvals.decided_by > users.id
-Ref: approvals.action_key > action_catalog.action_key
+Ref: approvals.reviewer_user_id > users.id
+Ref: approvals.artifact_id > artifacts.id
 
 Ref: events.org_id > organizations.id
 Ref: events.project_id > projects.id
 Ref: events.actor_agent_id > agents.id
 
 Ref: agent_tokens.agent_id > agents.id [delete: cascade]
+Ref: agent_device_requests.decided_by > users.id
 Ref: oauth_sessions.user_id > users.id [delete: cascade]
+
 // ★ 018 (실험 — exp/question-relay)
 Table agent_questions {
   id uuid [pk, default: `gen_random_uuid()`]
@@ -1029,6 +873,10 @@ Table agent_questions {
   answer_source text [note: 'agent | human | agent_confirmed | human_override | auto_first_option(★ 033 실험 모드 자동 답)']
   answered_by uuid [ref: > users.id, note: '사람이 답했을 때만(자동 답은 NULL)']
   answered_at timestamptz
+  gold_target text [note: '★ 026: 평가용 정답 담당자 FRONTEND | BACKEND | PM | SELF — 사람이 나중에 붙인다(POST /questions/:id/gold)']
+  gold_labeled_by uuid [ref: > users.id]
+  gold_labeled_at timestamptz
+  gold_note text
   expires_at timestamptz [not null, note: '기본 3일 — 지나면 expired, 그 질문으로 멈춘 태스크는 ESCALATED']
   created_at timestamptz [not null, default: `now()`]
   routing_input jsonb [note: '★ 032: 라우팅 때 라우터가 본 입력 그대로(RoutingInputSnapshot — context 제외). 재조립하지 않는다. 032 이전 질문은 NULL. GET /projects/:id/routing-dataset이 내보낸다']
